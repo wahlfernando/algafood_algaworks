@@ -1,11 +1,16 @@
 package com.algaworks.algafood.api.controller;
 
+import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import jakarta.validation.Valid;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.lang.Nullable;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,6 +30,8 @@ import com.algaworks.algafood.domain.exception.NegocioException;
 import com.algaworks.algafood.domain.model.FormaPagamento;
 import com.algaworks.algafood.domain.repository.FormaPagamentoRepository;
 import com.algaworks.algafood.domain.service.CadastroFormaPagamentoService;
+import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.filter.ShallowEtagHeaderFilter;
 
 @RestController
 @RequestMapping(value = "/forma-pagamentos")
@@ -43,14 +50,47 @@ public class FormaPagamentoController {
     private FormaPagamentoRepository formaPagamentoRepository;
 
     @GetMapping()
-    public List<FormaPagamentoModel> listar() {
-        return FormaPagamentoModelAssembler.toCollectionModel(formaPagamentoRepository.findAll());
+    public ResponseEntity<List<FormaPagamentoModel>> listar(ServletWebRequest request) {
+        String eTag = getETag(request);
+        if (eTag == null) return null;
+
+        //Mapeamento com o fundall diretamente:
+        List<FormaPagamentoModel> formasPagamentoModel =  FormaPagamentoModelAssembler.toCollectionModel(formaPagamentoRepository.findAll());
+        return ResponseEntity
+                .ok()
+                .cacheControl(CacheControl.maxAge(10, TimeUnit.SECONDS))
+                .eTag(eTag)
+                .body(formasPagamentoModel);
+    }
+
+    @Nullable
+    private String getETag(ServletWebRequest request) {
+        ShallowEtagHeaderFilter.disableContentCaching(request.getRequest());
+
+        String eTag = "0";
+
+        OffsetDateTime dataAultimaAtualizacao = formaPagamentoRepository.getDataUltimaAtualizacao();
+        if (dataAultimaAtualizacao != null){
+            eTag = String.valueOf(dataAultimaAtualizacao.toEpochSecond());
+        }
+
+        if (request.checkNotModified(eTag)){
+            return null;
+        }
+        return eTag;
     }
 
     @GetMapping("/{formaPagamentoId}")
-    public FormaPagamentoModel buscar(@PathVariable Long formaPagamentoId) {
+    public ResponseEntity<FormaPagamentoModel> buscar(ServletWebRequest request, @PathVariable Long formaPagamentoId) {
+        String eTag = getETag(request);
+        if (eTag == null) return null;
+
         FormaPagamento FormaPagamento = cadastroFormaPagamento.buscarOuFalhar(formaPagamentoId);
-        return FormaPagamentoModelAssembler.toModel(FormaPagamento);
+        FormaPagamentoModel formaPagamentoModel =  FormaPagamentoModelAssembler.toModel(FormaPagamento);
+        return ResponseEntity
+                .ok()
+                .cacheControl(CacheControl.maxAge(10, TimeUnit.SECONDS).cachePublic())
+                .body(formaPagamentoModel);
     }
 
     @PostMapping
